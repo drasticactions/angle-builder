@@ -76,12 +76,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Fetch ANGLE
+        run: python scripts/fetch-angle.py --ref "${{ needs.resolve.outputs.sha }}" --os ${{ matrix.os }}
+
       - name: Install LLVM
         if: matrix.os == 'linux' && matrix.arch == 'arm64'
         run: |
+          v=$(sed -n "s/^CLANG_REVISION = 'llvmorg-\([0-9]*\)-.*/\1/p" angle/tools/clang/scripts/update.py)
           wget -q https://apt.llvm.org/llvm.sh
-          sudo bash llvm.sh
-          v=$(ls /usr/lib | sed -n 's/^llvm-\([0-9]*\)$/\1/p' | sort -n | tail -1)
+          sudo bash llvm.sh $v
           sudo apt-get install -y lld-$v libclang-rt-$v-dev
           rt=/usr/lib/llvm-$v/lib/clang/$v/lib
           sudo mkdir -p $rt/aarch64-unknown-linux-gnu
@@ -90,9 +93,6 @@ jobs:
             sudo ln -sf $f $rt/aarch64-unknown-linux-gnu/$n
           done
           ls $rt/aarch64-unknown-linux-gnu
-
-      - name: Fetch ANGLE
-        run: python scripts/fetch-angle.py --ref "${{ needs.resolve.outputs.sha }}" --os ${{ matrix.os }}
 
       - name: Build
         run: >
