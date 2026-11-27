@@ -83,6 +83,13 @@ jobs:
           sudo bash llvm.sh
           v=$(ls /usr/lib | sed -n 's/^llvm-\([0-9]*\)$/\1/p' | sort -n | tail -1)
           sudo apt-get install -y lld-$v libclang-rt-$v-dev
+          rt=/usr/lib/llvm-$v/lib/clang/$v/lib
+          sudo mkdir -p $rt/aarch64-unknown-linux-gnu
+          for f in $rt/linux/libclang_rt.*-aarch64.a; do
+            n=$(basename $f | sed 's/-aarch64\.a$/.a/')
+            sudo ln -sf $f $rt/aarch64-unknown-linux-gnu/$n
+          done
+          ls $rt/aarch64-unknown-linux-gnu
 
       - name: Fetch ANGLE
         run: python scripts/fetch-angle.py --ref "${{ needs.resolve.outputs.sha }}" --os ${{ matrix.os }}
