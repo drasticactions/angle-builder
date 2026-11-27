@@ -95,14 +95,16 @@ def windows_llvm(arch):
     target = TOOLCHAINS / "llvm"
     if (target / "bin" / "clang-cl.exe").exists():
         return target
-    suffix = "woa64.exe" if arch == "arm64" else "win64.exe"
+    triple = "aarch64-pc-windows-msvc" if arch == "arm64" else "x86_64-pc-windows-msvc"
     with urllib.request.urlopen("https://api.github.com/repos/llvm/llvm-project/releases/latest", timeout=60) as r:
         assets = json.load(r)["assets"]
-    asset = next(a for a in assets if a["name"].endswith(suffix))
+    asset = next(a for a in assets if a["name"].startswith("clang+llvm-") and a["name"].endswith(f"-{triple}.tar.xz"))
     TOOLCHAINS.mkdir(exist_ok=True)
-    installer = TOOLCHAINS / asset["name"]
-    urllib.request.urlretrieve(asset["browser_download_url"], installer)
-    subprocess.run([str(installer), "/S", f"/D={target}"], check=True)
+    archive = TOOLCHAINS / asset["name"]
+    urllib.request.urlretrieve(asset["browser_download_url"], archive)
+    with tarfile.open(archive) as tar:
+        tar.extractall(TOOLCHAINS, filter="data")
+    shutil.move(str(TOOLCHAINS / asset["name"].removesuffix(".tar.xz")), str(target))
     return target
 
 
