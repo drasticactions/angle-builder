@@ -1,0 +1,131 @@
+name: Build ANGLE
+
+on:
+  workflow_dispatch:
+    inputs:
+      angle:
+        description: "ANGLE version: a full commit SHA, a branch (main, chromium/7390) or a tag"
+        required: true
+        default: "f10470c77e4810ece55cbe8e08469a31610e92f4"
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve ${{ inputs.angle }}
+        id: version
+        env:
+          REF: ${{ inputs.angle }}
+        run: python3 scripts/fetch-angle.py --ref "$REF" --resolve-only --github-output
+
+      - name: Check that the release does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release $TAG already exists"
+            exit 1
+          fi
+
+  build:
+    name: ${{ matrix.os }} ${{ matrix.arch }}
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x64
+            runner: ubuntu-24.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: macos
+            arch: arm64
+            runner: macos-15
+          - os: windows
+            arch: x64
+            runner: windows-2025
+          - os: windows
+            arch: arm64
+            runner: windows-11-arm
+    steps:
+      - name: Free disk space
+        if: matrix.os == 'linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+      - name: Enable long paths
+        if: matrix.os == 'windows'
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LLVM
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh
+          sudo apt-get install -y lld-$(ls /usr/lib | sed -n 's/^llvm-\([0-9]*\)$/\1/p' | sort -n | tail -1)
+
+      - name: Fetch ANGLE
+        run: python scripts/fetch-angle.py --ref "${{ needs.resolve.outputs.sha }}" --os ${{ matrix.os }}
+
+      - name: Build
+        run: >
+          python scripts/build.py ${{ matrix.os }} ${{ matrix.arch }}
+          --tag "${{ needs.resolve.outputs.tag }}" --sha "${{ needs.resolve.outputs.sha }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angle-${{ matrix.os }}-${{ matrix.arch }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Release
+    needs: [resolve, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "angle-*"
+          path: release
+          merge-multiple: true
+
+      - name: Checksums and manifest
+        env:
+          REF: ${{ inputs.angle }}
+        run: >
+          python3 scripts/make-release.py release
+          --tag "${{ needs.resolve.outputs.tag }}"
+          --sha "${{ needs.resolve.outputs.sha }}"
+          --ref "$REF"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: >
+          gh release create "$TAG" release/*.tar.gz release/SHA256SUMS release/manifest.json
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ANGLE $TAG" --notes-file release/release-notes.md
