@@ -144,6 +144,8 @@ def fit_windows_sdk():
 
 def args_for(os_name, arch):
     args = dict(COMMON_ARGS, target_cpu=arch)
+    if host_arch() == "arm64":
+        args["host_cpu"] = "arm64"
     if os_name == "macos":
         args["angle_enable_metal"] = True
         args["mac_deployment_target"] = MACOS_DEPLOYMENT_TARGET
