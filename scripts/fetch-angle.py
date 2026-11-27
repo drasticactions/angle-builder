@@ -60,7 +60,8 @@ def checkout(sha, target_os):
         '                  "checkout_angle_restricted_traces": False, "generate_location_tags": False},\n'
         "}]\n"
         f'target_os = ["{TARGET_OS[target_os]}"]\n')
-    run([gclient, "sync", "--no-history", "--shallow", "--nohooks", "--reset", "--force", "-r", f".@{sha}"],
+    jobs = ["--jobs", "1"] if os.name == "nt" else []
+    run([gclient, "sync", "--no-history", "--shallow", "--nohooks", "--reset", "--force", *jobs, "-r", f".@{sha}"],
         cwd=SRC, env=env)
     run([gclient, "runhooks"], cwd=SRC, env=env)
 
